@@ -21,7 +21,7 @@ function Say([string]$text, [string]$color = 'Gray') {
 
 $branch = 'claude/practical-hypatia-qnp7l5'
 $apps = @(
-    @{ Name = '키워드 리포트'; Dir = 'key'; Branch = $branch; Port = 8765 },
+    @{ Name = '키워드 리포트'; Dir = 'key'; Branch = $branch; Port = 8775 },
     @{ Name = 'BlogAutomator'; Dir = 'BlogAutomator'; Branch = $branch; Port = 37321 },
     @{ Name = 'autopost'; Dir = 'move\autopost'; Branch = $branch; Port = 8777 },  # main + Claude's changes
     @{ Name = 'shot'; Dir = 'shot'; Branch = $branch; Port = 8790 }
@@ -87,7 +87,7 @@ function Restart-App($app, [string]$dir) {
     switch ($app.Dir) {
         'key' {
             # The report server starts again (new code) the next time a report is opened.
-            $r = Invoke-Local 'POST' 'http://127.0.0.1:8765/api/shutdown' @{ 'X-Report-App' = '1' }
+            $r = Invoke-Local 'POST' 'http://127.0.0.1:8775/api/shutdown' @{ 'X-Report-App' = '1' }
             # Started again at once (no window): an open guidejung home tab keeps working.
             if ($r.ok) {
                 Start-Sleep 1

@@ -42,7 +42,7 @@ $chromeLines = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -Erro
 
 Say '=== guidejung 시작 ===' Cyan
 
-# 0. guidejung 홈 (리포트 서버 8765): 모든 화면이 이 탭 하나에. 이미 열려 있으면 새 탭을 열지 않습니다.
+# 0. guidejung 홈 (리포트 서버 8775): 모든 화면이 이 탭 하나에. 이미 열려 있으면 새 탭을 열지 않습니다.
 Push-Location $PSScriptRoot
 $env:PYTHONUTF8 = '1'
 & python report_server.py --home

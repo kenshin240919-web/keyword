@@ -67,12 +67,12 @@ foreach ($app in $apps) {
 # The report server (home page): its own shutdown call, else its process (the call once failed while it ran).
 $homeOff = $false
 try {
-    Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8765/api/shutdown' -Headers @{ 'X-Report-App' = '1' } -Body '{}' -ContentType 'application/json' -TimeoutSec 5 | Out-Null
+    Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8775/api/shutdown' -Headers @{ 'X-Report-App' = '1' } -Body '{}' -ContentType 'application/json' -TimeoutSec 5 | Out-Null
     $homeOff = $true
 } catch { }
 $ids = Get-AppPids 'report'
 if ($ids.Count) { Start-Sleep 1; foreach ($id in (Get-AppPids 'report')) { taskkill /pid $id /t /f | Out-Null }; $homeOff = $true }
-Say $(if ($homeOff) { '[guidejung 홈 (리포트 서버)] 껐습니다.' } elseif (Test-Port 8765) { '[guidejung 홈 (리포트 서버)] 켜져 있는데 찾지 못했습니다.' } else { '[guidejung 홈 (리포트 서버)] 이미 꺼져 있음' }) $(if ($homeOff) { 'Green' } else { 'Gray' })
+Say $(if ($homeOff) { '[guidejung 홈 (리포트 서버)] 껐습니다.' } elseif (Test-Port 8775) { '[guidejung 홈 (리포트 서버)] 켜져 있는데 찾지 못했습니다.' } else { '[guidejung 홈 (리포트 서버)] 이미 꺼져 있음' }) $(if ($homeOff) { 'Green' } else { 'Gray' })
 
 # Only Chromes with their own profile folder (Flow, and blog 1~4 when started that way). Blog Chromes that are
 # profiles of the everyday Chrome stay open with it: closing them would close the user's own Chrome too.

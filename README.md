@@ -28,7 +28,7 @@ TELEGRAM_CHAT_ID=...
 | `python daily_keywords.py --unwritten 궁합` | 잘못 기록한 키워드 취소 |
 | `setup_task.bat` 더블클릭 | 자동 실행 등록: 로그인할 때 + 매일 07:50 (하루 1번만). 실행할 때마다 먼저 4개 프로그램을 업데이트 |
 | 바탕화면 **guidejung 시작** (`D:\guidejung\전체실행.bat` → `start_all.ps1`) | guidejung 홈(브라우저 탭 1개)을 열고 Local·Blog Automator·autopost·shot·블로그 크롬 4개·Flow용 크롬을 켬(켜진 것은 건너뜀). 프로그램 창은 띄우지 않고, 오늘 키워드도 창 없이 뽑아 홈에 보여 줌. 홈이 이미 열려 있으면 새 탭을 열지 않음 |
-| guidejung 홈 `http://127.0.0.1:8765/home` (`home_page.py`) | 한 화면에서 탭으로: ① 오늘 키워드(리포트) · ② 진행 상황(`/status`, `status_page.py`) · 영상(shot 8790) · 사이트 글(autopost 8777) · 도움말. 리포트에서 보내면 진행 상황 탭으로 넘어감 |
+| guidejung 홈 `http://127.0.0.1:8775/home` (`home_page.py`) | 한 화면에서 탭으로: ① 오늘 키워드(리포트) · ② 진행 상황(`/status`, `status_page.py`) · 영상(shot 8790) · 사이트 글(autopost 8777) · 도움말. 리포트에서 보내면 진행 상황 탭으로 넘어감 |
 | 바탕화면 **guidejung 끄기** (`D:\guidejung\모두끄기.bat` → `stop_all.ps1`) | Blog Automator·autopost·shot·리포트 서버·블로그/Flow 크롬을 끔 (작업 중이면 먼저 물어봄, Local은 그대로) |
 | 바탕화면 **guidejung 업데이트** (`D:\guidejung\업데이트.bat`) | 4개 프로그램을 GitHub 최신 코드로. 바탕화면은 이 3개만 두고, 블로그·Flow 크롬 바로가기는 `D:\guidejung\바로가기`로 옮김 |
 | `D:\guidejung\업데이트.bat` 더블클릭 | key·BlogAutomator·autopost·shot을 GitHub 최신으로 받고, 새 코드를 받은 프로그램이 켜져 있으면 다시 켬 (`update_all.ps1`, 기록 `logs\update.log`). 처음 한 번은 `update_all.bat`으로 실행하면 `업데이트.bat`이 만들어짐 |
@@ -41,7 +41,7 @@ TELEGRAM_CHAT_ID=...
 - 추천 키워드마다 실제로 검색되는 세부 키워드 3개를 함께 보여 줍니다
 - 검색수 범위·가중치·추천 개수·꼭 쓸 개수(must_n)·금칙어: `config.json`
 - 자동 실행 로그: `logs\daily.log`
-- 리포트의 기록 버튼은 이 PC 안에서만 도는 작은 서버(`report_server.py`, 127.0.0.1:8765)를 통해 `history.db`에 저장됩니다. 6시간 동안 쓰지 않으면 스스로 꺼집니다.
+- 리포트의 기록 버튼은 이 PC 안에서만 도는 작은 서버(`report_server.py`, 127.0.0.1:8775)를 통해 `history.db`에 저장됩니다. 6시간 동안 쓰지 않으면 스스로 꺼집니다.
 - 이미지 폴더(`config.json`의 `image_dir`, 기본 `D:\guidejung\images`): 메인 키워드와 같은 이름의 이미지(예: `IRP세액공제.png`) 또는 이미지 1장. 이미지가 없으면 사이트 글은 이미지 없이 발행됩니다. 쓴 이미지는 `사용완료` 폴더로 옮겨집니다. 사이트 자동 포스팅을 끄려면 `autopost_enabled`를 `false`로.
 - 썸네일: 보낼 때 `thumbnail.py`가 블로그 1~4번(1080×1080)·워프(1400×800) 5장을 만들어 `thumbnails\`에 저장합니다. 블로그 썸네일은 Blog Automator가 노란 표 바로 아래에 넣고, 워프 썸네일은 사이트 대표 이미지가 됩니다(이미지 폴더에 직접 넣은 이미지가 있으면 그게 우선). 가운데 문구는 Claude Code가 만들고, 보내기 전에 고칠 수 있습니다.
   - 준비: `thumbnail\` 폴더에 원본 틀 5장(`…_블로그 1번.png`~`_블로그 4번.png`, `…_워프.png`)과 글씨체 `Jalnan2.otf`, `BMDOHYEON_ttf.ttf` (git에 올리지 않음)
