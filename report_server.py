@@ -46,7 +46,7 @@ REPORT_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.(html|csv)$")
 CUSTOM_NAME = re.compile(r"^직접뽑기/\d{4}-\d{2}-\d{2}_\d{4}_[0-9A-Za-z가-힣]+\.(html|csv)$")  # daily_keywords.py --seeds
 BASE_URL = f"http://{HOST}:{PORT}"
 # 서버 코드를 바꾸면 올립니다. 예전 버전 서버가 떠 있으면 끄고 새로 켭니다.
-SERVER_VERSION = 42
+SERVER_VERSION = 43
 LOG_PATH = dk.BASE_DIR / "logs" / "report_server.log"
 
 
@@ -220,6 +220,17 @@ class Handler(BaseHTTPRequestHandler):
         # A report made before 2026-11-28 sends only main + details (2 blogs when there was one detail): fill to 4.
         return dk.pad_keywords([k.strip() for k in keywords])
 
+    def _details(self, body):
+        keyword = str(body.get("keyword") or "").strip()
+        if not 2 <= len(dk.normalize(keyword)) <= 40:
+            return self._json(400, {"error": "키워드를 2~40자로 넣어 주세요."})
+        try:
+            keyword, details = dk.details_for(keyword)
+        except (SystemExit, dk.ApiError, OSError) as e:
+            return self._json(400, {"error": f"세부 키워드를 찾지 못했습니다: {e}"})
+        names = [name for name, _ in details]
+        return self._json(200, {"keyword": keyword, "details": details, "post": dk.pad_keywords([keyword] + names[:3])})
+
     def _plan(self, keywords, with_copy=False):
         """보내기 전에 확인할 것: 사이트 자동 포스팅 이미지, 썸네일을 만들 수 있는지와 그 문구."""
         config = dk.load_config()
@@ -362,7 +373,10 @@ class Handler(BaseHTTPRequestHandler):
             file = dk.REPORT_DIR / name
             if (REPORT_NAME.match(name) or CUSTOM_NAME.match(name)) and file.is_file():
                 ctype = "text/html; charset=utf-8" if name.endswith(".html") else "text/csv; charset=utf-8"
-                return self._send(200, file.read_bytes(), ctype)
+                data = file.read_bytes()
+                if REPORT_NAME.match(name) and name.endswith(".html"):  # every daily report, old ones too
+                    data = data.replace(b"</body>", OWN_KEYWORD_BOX.encode("utf-8") + b"</body>", 1)
+                return self._send(200, data, ctype)
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -378,7 +392,8 @@ class Handler(BaseHTTPRequestHandler):
     def _do_post(self):
         Handler.last_seen = time.time()
         # 다른 웹사이트가 몰래 기록을 바꾸지 못하도록, 리포트 페이지만 붙이는 헤더를 요구합니다.
-        if self.path not in ("/api/written", "/api/post", "/api/post-plan", "/api/shutdown", "/api/action", "/api/make-today") or self.headers.get("X-Report-App") != "1":
+        if self.path not in ("/api/written", "/api/post", "/api/post-plan", "/api/shutdown", "/api/action", "/api/make-today",
+                             "/api/details") or self.headers.get("X-Report-App") != "1":
             return self._json(403, {"error": "forbidden"})
         if self.path == "/api/make-today":
             return self._json(200, self._make_today())
@@ -389,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             if self.path in ("/api/post", "/api/post-plan"):
                 return self._post(body, preview=self.path == "/api/post-plan")
+            if self.path == "/api/details":  # 리포트 아래 '직접 입력': 내가 넣은 키워드의 세부 키워드
+                return self._details(body)
             if self.path == "/api/action":  # 진행 상황 페이지의 버튼 (다시 시도·영상 없이 저장·다시 시작)
                 try:
                     return self._json(200, {"message": status_page.act(body)})
@@ -408,6 +425,51 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
         self._json(200, {"keywords": self._written()})
+
+
+# 리포트 맨 아래 '직접 입력' 칸: 키워드를 넣으면 세부 키워드를 찾아 [블로그 4곳에 보내기] 버튼을 만듭니다.
+# 보내기는 리포트의 다른 버튼과 똑같이 처리됩니다(같은 button.p, 썸네일·사이트 글·진행 상황 포함). 2026-11-30.
+OWN_KEYWORD_BOX = """
+<section id="own" style="margin:36px 0 24px;padding:20px 22px;border:1px solid #d0d7de;border-radius:10px;background:#fff">
+<h2 style="font-size:18px;margin:0 0 6px">내 키워드로 보내기</h2>
+<p style="margin:0 0 12px;color:#444;font-size:14px">추천 목록에 없는 키워드를 넣으면 세부 키워드를 찾아 블로그 1~4번에 나눠 보냅니다
+(세부 키워드가 모자라면 남은 블로그는 메인 키워드). 사이트(guidejung·gov) 글도 함께 씁니다.</p>
+<form id="ownForm" style="display:flex;gap:8px;flex-wrap:wrap">
+<input id="ownKw" maxlength="40" placeholder="예: 기저귀바우처" required
+ style="font:inherit;font-size:15px;padding:8px 12px;border:1px solid #888;border-radius:8px;min-width:240px;flex:1 1 240px;max-width:420px">
+<button type="submit" id="ownFind" style="font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid #2b6cb0;background:#fff;color:#2b6cb0;cursor:pointer">세부 키워드 찾기</button>
+</form>
+<div id="ownResult" style="margin-top:14px"></div>
+</section>
+<script>
+(() => {
+  const form = document.getElementById('ownForm'), out = document.getElementById('ownResult'), find = document.getElementById('ownFind');
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const kw = document.getElementById('ownKw').value.trim();
+    if (!kw) return;
+    find.disabled = true; find.textContent = '찾는 중\u2026 (10~30초)'; out.innerHTML = '';
+    try {
+      const r = await fetch('/api/details', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Report-App': '1'},
+                                             body: JSON.stringify({keyword: kw})});
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      const chips = d.details.length ? d.details.map(([n, v]) => '<span class="chip">' + esc(n) + ' <em>' + Number(v).toLocaleString() + '</em></span>').join('')
+        : '<span style="color:#444">실제로 검색되는 세부 키워드가 없습니다 (4곳 모두 메인 키워드로 보냅니다).</span>';
+      const plan = d.post.map((k, i) => (i + 1) + '\ubc88 \u2190 ' + esc(k)).join(' \u00b7 ');
+      out.innerHTML = '<div style="font-size:16px;font-weight:700;margin-bottom:6px">' + esc(d.keyword) + '</div>'
+        + '<div class="details"><span class="lbl">세부 키워드</span>' + chips + '</div>'
+        + '<div style="margin:8px 0;color:#444;font-size:14px">' + plan + '</div>'
+        + "<button class='p' type='button' data-kw='" + esc(d.keyword) + "' data-post='" + esc(JSON.stringify(d.post)) + "'>블로그 4곳에 보내기</button>";
+      fetch('/api/sent').then(r => r.json()).then(s => renderSent(s.keywords)).catch(() => {});
+    } catch (err) {
+      out.innerHTML = '<span style="color:#b42318">' + esc(err.message === 'Failed to fetch' ? '리포트 서버와 연결이 끊겼습니다. 새로고침 뒤 다시 눌러 주세요.' : err.message) + '</span>';
+    } finally { find.disabled = false; find.textContent = '세부 키워드 찾기'; }
+  });
+})();
+</script>
+"""
 
 
 def serve():

@@ -407,6 +407,15 @@ def add_details(top, found, seeds, keys, n=3):
             r["details"] = _pick_details(r["keyword"], base, volumes, n)
 
 
+def details_for(keyword):
+    """리포트 아래 '직접 입력' 칸: 입력한 키워드 하나의 세부 키워드 (리포트와 같은 방법·기준). 검색광고 무료 API만 씀."""
+    keyword = normalize(keyword)
+    row = {"keyword": keyword}
+    seeds = parse_seeds(SEEDS_PATH.read_text(encoding="utf-8-sig"), date.today().month) if SEEDS_PATH.exists() else []
+    add_details([row], {}, seeds, keywordstool.load_keys(required=keywordstool.REQUIRED_KEYS))
+    return keyword, row["details"]
+
+
 def add_months(d, months):
     y, m = divmod(d.month - 1 + months, 12)
     year, month = d.year + y, m + 1
