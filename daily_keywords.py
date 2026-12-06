@@ -36,6 +36,7 @@ from pathlib import Path
 import google_trends
 import keywordstool
 import naver_api
+import policy_news
 from keywordstool import ApiError
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -766,8 +767,45 @@ def _trends_html(trends):
     if not trends:
         return ""
     return ("<h2 style='font-size:18px;margin-top:32px'>구글 트렌드 지금 뜨는 검색어 "
-            f"<span style='font-weight:400;color:#888;font-size:14px'>(글감 분야 {len(trends)}개 · ▲ 지금도 오르는 중 · "
+            f"<span style='font-weight:400;color: #666;font-size:14px'>(글감 분야 {len(trends)}개 · ▲ 지금도 오르는 중 · "
             "작년 시즌 점수와 별개로, 뜨는 동안 빨리 쓸 글감)</span></h2>\n" + google_trends.rows_html(trends))
+
+
+def new_policies(today):
+    """'새 정책 · 먼저 쓰기' 칸: 정책브리핑 최근 7일 보도자료 중 지원·신청 소식 (policy_news.py).
+    지난 7일 리포트에 이미 나온 보도자료는 빼서 매일 새것만. 실패하면 빈 목록."""
+    shown = set()
+    for i in range(1, 8):
+        f = REPORT_DIR / f"{(today - timedelta(days=i)).isoformat()}.json"
+        try:
+            shown |= {p["id"] for p in json.loads(f.read_text(encoding="utf-8")).get("policies", [])}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    try:
+        return policy_news.pick(policy_news.fetch(today=today), 8, shown)
+    except Exception as e:  # the keyword report still comes out
+        log(f"  [건너뜀] 새 정책: {type(e).__name__}")
+        return []
+
+
+def _policies_html(policies):
+    """검색수가 쌓이기 전에 먼저 쓸 새 정책. [이걸로 쓰기]는 맨 아래 '내 키워드로 보내기' 칸에 정책 이름을 넣습니다."""
+    if not policies:
+        return ""
+    items = "\n".join(
+        f"<li><a href='{html.escape(p['url'], quote=True)}' target='_blank'>{html.escape(p['title'])}</a>"
+        f"<div class='pm'>{html.escape(p['day'])} · {html.escape(p['org'])}"
+        f"{' · 키워드 후보 <b>' + html.escape(p['keyword']) + '</b>' if p.get('keyword') else ''}</div>"
+        f"<div class='pl'>{html.escape(p['lead'][:140])}</div>"
+        f"<button class='own' type='button' data-own='{html.escape(p.get('keyword', ''), quote=True)}'>이걸로 쓰기</button></li>"
+        for p in policies)
+    return ("<div class='policies'><h2>새 정책 · 먼저 쓰기 <span>(정책브리핑 최근 7일 보도자료 중 지원·신청 소식 "
+            f"{len(policies)}개 · 아직 검색수가 없어 위 점수와 별개 · 검색이 오르기 전에 먼저 써 두는 글감)</span></h2>"
+            f"<ul>{items}</ul></div>\n"
+            "<script>document.addEventListener('click', e => { const b = e.target.closest('[data-own]'); if (!b) return;"
+            " const box = document.getElementById('ownKw'); if (!box) return alert('open_report.bat으로 연 리포트에서 쓸 수 있습니다.');"
+            " box.value = b.dataset.own; box.scrollIntoView({behavior: 'smooth', block: 'center'}); box.focus();"
+            " if (!box.value) box.placeholder = '정책 이름을 넣어 주세요 (예: 청년미래적금)'; });</script>\n")
 
 
 def write_html(rows, path, today, stats, buttons=True):
@@ -821,9 +859,9 @@ tr.must td {{ background: #fff8e1; }}
 .card .ml {{ color: #8a5a00; margin: 2px 0 4px; }}
 .card .mm {{ color: #555; font-size: 14px; }}
 .details {{ margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; white-space: normal; }}
-.details .lbl {{ font-size: 12px; color: #888; font-weight: 400; margin-right: 2px; }}
+.details .lbl {{ font-size: 12px; color: #666; font-weight: 400; margin-right: 2px; }}
 .chip {{ font-size: 12.5px; font-weight: 500; background: #eef3fb; color: #1e4e8c; border-radius: 12px; padding: 2px 8px; }}
-.chip em {{ font-style: normal; color: #7a8ca5; font-size: 11.5px; }}
+.chip em {{ font-style: normal; color: #5a6b85; font-size: 11.5px; }}
 td.kw {{ min-width: 230px; max-width: 300px; white-space: normal; }}
 
 .card > div:nth-child(2) {{ flex: 1; }}
@@ -836,7 +874,15 @@ button.p.sent {{ background: #fff; color: #2b6cb0; }}
 button.p:disabled {{ border-color: #bbb; color: #999; background: #f5f5f5; cursor: default; }}
 button.w.on {{ background: #2e7d32; color: #fff; }}
 button.w:disabled {{ border-color: #bbb; color: #999; background: #f5f5f5; cursor: default; }}
-.done .kw, .done .mk {{ text-decoration: line-through; color: #888; }}
+.done .kw, .done .mk {{ text-decoration: line-through; color: #666; }}
+.policies {{ max-width: 1400px; margin: 0 0 28px; }}
+.policies h2 {{ font-size: 18px; margin: 0 0 8px; }} .policies h2 span {{ font-weight: 400; color: #595959; font-size: 14px; }}
+.policies ul {{ list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }}
+.policies li {{ border: 1px solid #b7d3c0; background: #f6fbf7; border-radius: 10px; padding: 10px 14px; }}
+.policies li a {{ font-weight: 700; color: #1d4d2c; text-decoration: none; }} .policies li a:hover {{ text-decoration: underline; }}
+.policies button.own {{ font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid #2e7d32; background: #fff; color: #2e7d32; cursor: pointer; }}
+.policies button.own:hover {{ background: #e8f5e9; }}
+.policies .pm {{ color: #555; font-size: 13px; margin: 4px 0; }} .policies .pl {{ color: #444; font-size: 13px; margin-bottom: 8px; }}
 .notice {{ max-width: 1400px; background: #fff3f3; border: 1px solid #f2b8b5; color: #8c1d18; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }}
 </style></head><body>
 <h1>오늘의 블로그 키워드 · {today} <a href="/home#status" target="_top" style="font-size:15px;font-weight:normal">전체 진행 상황 보기 →</a></h1>
@@ -845,7 +891,7 @@ button.w:disabled {{ border-color: #bbb; color: #999; background: #f5f5f5; curso
 <div class="picks"><h2>오늘 꼭 쓸 키워드 {len(musts)}개</h2>
 {cards}
 </div>
-<h2 style="font-size:18px">전체 추천 {len(rows)}개 <span style="font-weight:400;color:#888;font-size:14px">(★ = 꼭 쓸 키워드)</span></h2>
+{_policies_html(stats.get("policies")) if buttons else ""}<h2 style="font-size:18px">전체 추천 {len(rows)}개 <span style="font-weight:400;color: #666;font-size:14px">(★ = 꼭 쓸 키워드)</span></h2>
 <table><tr><th>순위</th><th class="kw">키워드</th><th>작년 시즌<br>검색수(추정)</th><th>현재<br>월 검색수</th><th>블로그<br>문서 수</th><th>카페<br>글 수</th><th>기회 지수</th><th>시즌 변화</th><th>점수</th><th>광고 경쟁도</th><th class="why">추천 이유</th><th>블로그 검색</th><th>{'포스팅 · 작성 기록' if buttons else '복사'}</th></tr>
 {body}
 </table>
@@ -944,7 +990,8 @@ def run(today=None, refresh=False, seeds=None, period=None, open_browser=True):
             keys = keywordstool.load_keys(required=keywordstool.REQUIRED_KEYS)
             add_details(missing, {}, load_seeds(), keys)
             result_path.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
-        publish(saved["top"], today, saved["candidates"], config, saved.get("period"), saved.get("trends"))
+        publish(saved["top"], today, saved["candidates"], config, saved.get("period"), saved.get("trends"),
+                saved.get("policies"))
         return
 
     seeds = seeds or load_seeds()
@@ -1005,7 +1052,10 @@ def run(today=None, refresh=False, seeds=None, period=None, open_browser=True):
         return publish_custom(top, today, len(rows), config, period, seeds, open_browser)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     trends = (TRENDS or [])[:config["google_trends"].get("show", 20)]
-    result_path.write_text(json.dumps({"top": top, "candidates": len(rows), "period": period, "trends": trends},
+    policies = new_policies(today) if PROFILE == "blog" else []
+    log(f"  새 정책 {len(policies)}개 (정책브리핑)")
+    result_path.write_text(json.dumps({"top": top, "candidates": len(rows), "period": period, "trends": trends,
+                                       "policies": policies},
                                       ensure_ascii=False, indent=1),
                            encoding="utf-8")
     # 같은 날 --refresh 로 다시 뽑으면 그날 기록을 새 결과로 바꿉니다.
@@ -1016,12 +1066,12 @@ def run(today=None, refresh=False, seeds=None, period=None, open_browser=True):
     )
     db.commit()
 
-    publish(top, today, len(rows), config, period, trends)
+    publish(top, today, len(rows), config, period, trends, policies)
     if PROFILE == "blog" and all(keys.get(k) for k in TELEGRAM_KEYS):
         send_telegram(top, today.isoformat(), keys)
 
 
-def publish(top, today, candidates, config, period=None, trends=None):
+def publish(top, today, candidates, config, period=None, trends=None, policies=None):
     """꼭 쓸 키워드를 고르고, 리포트(HTML·CSV)를 쓰고 화면에 보여 준 뒤 브라우저로 엽니다.
 
     이미 블로그로 보냈거나 '오늘 썼어요'로 기록한 키워드는 꼭 쓸 키워드에서 빼고(전체 추천 목록에는 남김),
@@ -1037,7 +1087,8 @@ def publish(top, today, candidates, config, period=None, trends=None):
     html_path = REPORT_DIR / f"{today.isoformat()}.html"
     csv_path = REPORT_DIR / f"{today.isoformat()}.csv"
     # life 리포트는 보기용: '블로그 4곳에 보내기'·'오늘 썼어요' 버튼 없음 (life 예약 작업이 .json을 읽고 --written으로 기록)
-    write_html(top, html_path, today.isoformat(), {"candidates": candidates, "period": period, "trends": trends},
+    write_html(top, html_path, today.isoformat(), {"candidates": candidates, "period": period, "trends": trends,
+                                                   "policies": policies},
                buttons=PROFILE == "blog")
     write_csv(top, csv_path)
 
