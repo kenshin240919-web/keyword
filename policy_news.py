@@ -1,12 +1,19 @@
 """새 정부지원 정책: 정책브리핑(korea.kr) 보도자료 목록에서 지원금·신청 관련 새 소식을 고릅니다.
 
 검색수가 쌓이기 전에 먼저 쓸 글감용 (매일 리포트의 '새 정책 · 먼저 쓰기' 칸). 정책브리핑 RSS는 서비스가 중단돼
-목록 페이지를 읽습니다. 키·비용 없음. 실패하면 빈 목록 (리포트는 그대로 만들어짐).
+목록 페이지를 읽습니다. 실패하면 빈 목록 (리포트는 그대로 만들어짐).
 
-    python policy_news.py          # 최근 7일 새 정책 미리 보기
+기준: 1차 제목 단어(pick) → 2차 Claude Code(구독, API 비용 없음)가 '개인·가구·소상공인이 직접 신청하거나 받는
+지원인가'를 판단하고 정책 이름을 붙임(judge). 판단은 cache 파일에 남겨 같은 보도자료는 다시 묻지 않음.
+
+    python policy_news.py          # 최근 7일 새 정책 미리 보기 (Claude 판단 포함)
 """
 import html
+import json
+import os
 import re
+import shutil
+import subprocess
 import time
 import urllib.request
 from datetime import date, timedelta
@@ -91,6 +98,60 @@ def pick(items, n=8, skip_ids=()):
     return rows[:n]
 
 
+JUDGE_PROMPT = """정부 보도자료 제목·요약 목록입니다. 네이버 블로그에 '정부지원 정책 소개' 글로 쓸 만한지 판단하세요.
+
+ok=true: 개인·가구·청년·노인·부모·학생·근로자·농어민·소상공인이 **직접 신청하거나 받을 수 있는** 지원금·수당·바우처·
+대출·감면·환급·무료 서비스·혜택·참여자 모집이 새로 생기거나, 바뀌거나, 신청이 시작되는 소식.
+ok=false: 행사·시상·회의·성과/사례 공유·결과 발표·통계·단속·예산 확정, 기관·대학·지자체·기업만 대상인 모집·선정,
+정부 내부 제도 운영, 이미 끝난 일의 결과.
+
+ok=true이면 keyword에 사람들이 네이버에서 검색할 정책 이름을 띄어쓰기 없이 2~15자로 (예: 청년미래적금, 사잇돌대출,
+초등돌봄신청). who에 받는 사람을 10자 안으로 (예: 프리랜서, 대학생).
+
+JSON 배열만 답하세요: [{{"id": "...", "ok": true, "keyword": "...", "who": "..."}}, ...]
+
+{items}"""
+
+
+def judge(cands, cache, claude_cmd="claude", timeout=300):
+    """cache(dict id→{ok, keyword, who})에 없는 후보만 Claude Code에 한 번에 묻고 cache를 채웁니다.
+    claude가 없거나 실패하면 그대로 (그 후보는 판단 없음)."""
+    todo = [c for c in cands if c["id"] not in cache]
+    exe = shutil.which(claude_cmd)
+    if not todo or not exe:
+        return cache
+    listing = "\n".join(f"- id {c['id']} | {c['title']} | {c['lead'][:150]}" for c in todo)
+    # API 키 환경변수를 빼야 API 요금이 아니라 로그인한 Claude 구독으로 실행됩니다.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY")}
+    try:
+        p = subprocess.run([exe, "-p", "--output-format", "json"], input=JUDGE_PROMPT.format(items=listing),
+                           capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=env)
+        text = json.loads(p.stdout).get("result", "")
+        for j in json.loads(re.search(r"\[.*\]", text, re.S).group(0)):
+            if str(j.get("id")) in {c["id"] for c in todo}:
+                cache[str(j["id"])] = {"ok": bool(j.get("ok")), "keyword": "".join(str(j.get("keyword") or "").split())[:20],
+                                       "who": str(j.get("who") or "")[:15]}
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as e:
+        print(f"  [건너뜀] 새 정책 Claude 판단: {type(e).__name__}")
+    return cache
+
+
+def select(items, cache, done=lambda kw: False, n=12):
+    """1차 단어 → 2차 Claude 판단을 통과한 것만, 최신순. done(keyword)=True(보냈거나 쓴 정책)는 뺌.
+    Claude 판단이 하나도 없으면(꺼짐·실패) 1차 결과 8개를 judged=False로."""
+    cands = pick(items, n=60)
+    judge(cands, cache)
+    judged = [c for c in cands if c["id"] in cache]
+    if not judged:
+        return [dict(c, judged=False) for c in cands[:8]]
+    rows = [dict(c, keyword=cache[c["id"]]["keyword"] or c["keyword"], who=cache[c["id"]]["who"], judged=True)
+            for c in judged if cache[c["id"]]["ok"]]
+    rows = [r for r in rows if not done(r["keyword"])]
+    rows.sort(key=lambda r: r["day"], reverse=True)
+    return rows[:n]
+
+
 def _check():
     a = {"title": "청년 월세 지원 신청 접수 시작", "lead": "12일부터 복지로에서 신청"}
     assert score(a) >= 3
@@ -103,6 +164,12 @@ def _check():
     assert [r["id"] for r in pick([dict(a, id="1", day="2026-12-06"), dict(a, id="2", day="2026-12-05")],
                                   skip_ids={"1"})] == ["2"]
     assert len(pick([dict(a, id="1", day="d"), dict(a, id="2", day="d", title="'청년' 월세 지원 신청 접수 시작")])) == 1
+    items = [dict(a, id="1", day="2026-12-01"), dict(a, id="2", day="2026-12-02", title="청년 월세 지급 시작"),
+             dict(a, id="3", day="2026-12-03", title="청년 바우처 신청")]
+    cache = {"1": {"ok": True, "keyword": "청년월세", "who": ""}, "2": {"ok": False, "keyword": "", "who": ""},
+             "3": {"ok": True, "keyword": "청년바우처", "who": ""}}
+    assert [r["id"] for r in select(items, dict(cache))] == ["3", "1"]  # 2는 탈락, 최신순
+    assert [r["id"] for r in select(items, dict(cache), done=lambda k: k == "청년바우처")] == ["1"]  # 보낸 것 빠짐
 
 
 if __name__ == "__main__":
@@ -110,7 +177,9 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     _check()
     got = fetch()
-    rows = pick(got, n=15)
-    print(f"보도자료 {len(got)}건 → 새 정책 {len(rows)}건")
+    cache = {}
+    rows = select(got, cache, n=30)
+    print(f"보도자료 {len(got)}건 → 1차 {len(pick(got, n=60))}건 → 통과 {len(rows)}건")
     for r in rows:
-        print(f"  [{r['score']}] {r['day']} {r['org']} | {r['title']} | 키워드: {r['keyword'] or '-'}")
+        print(f"  {r['day']} {r['org']} | {r['title']} | 키워드: {r['keyword'] or '-'} · {r.get('who', '')}")
+    print("탈락:", [c["title"][:30] for c in pick(got, n=60) if cache.get(c["id"], {}).get("ok") is False])

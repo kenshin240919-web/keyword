@@ -771,21 +771,32 @@ def _trends_html(trends):
             "작년 시즌 점수와 별개로, 뜨는 동안 빨리 쓸 글감)</span></h2>\n" + google_trends.rows_html(trends))
 
 
+POLICY_CACHE = "policy_judged.json"  # Claude's verdict per press release (id → ok, keyword, who), in REPORT_DIR
+
+
 def new_policies(today):
-    """'새 정책 · 먼저 쓰기' 칸: 정책브리핑 최근 7일 보도자료 중 지원·신청 소식 (policy_news.py).
-    지난 7일 리포트에 이미 나온 보도자료는 빼서 매일 새것만. 실패하면 빈 목록."""
-    shown = set()
-    for i in range(1, 8):
-        f = REPORT_DIR / f"{(today - timedelta(days=i)).isoformat()}.json"
-        try:
-            shown |= {p["id"] for p in json.loads(f.read_text(encoding="utf-8")).get("policies", [])}
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+    """'새 정책 · 먼저 쓰기' 칸: 정책브리핑 최근 7일 보도자료 중 Claude가 '직접 받을 수 있는 지원'으로 본 것 (policy_news.py).
+    7일 동안 계속 보이고, 그 정책 이름(비슷한 이름 포함)으로 블로그에 보냈거나 '오늘 썼어요'를 누르면 빠집니다.
+    실패하면 빈 목록."""
+    cache_path = REPORT_DIR / POLICY_CACHE
     try:
-        return policy_news.pick(policy_news.fetch(today=today), 8, shown)
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    db = open_db()
+    try:
+        done = sent_keywords(db) + written_keywords(db)
+    finally:
+        db.close()
+    try:
+        rows = policy_news.select(policy_news.fetch(today=today), cache,
+                                  done=lambda kw: bool(kw) and any(_same_topic(kw, d) for d in done))
     except Exception as e:  # the keyword report still comes out
         log(f"  [건너뜀] 새 정책: {type(e).__name__}")
         return []
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    return rows
 
 
 def _policies_html(policies):
@@ -795,12 +806,15 @@ def _policies_html(policies):
     items = "\n".join(
         f"<li><a href='{html.escape(p['url'], quote=True)}' target='_blank'>{html.escape(p['title'])}</a>"
         f"<div class='pm'>{html.escape(p['day'])} · {html.escape(p['org'])}"
-        f"{' · 키워드 후보 <b>' + html.escape(p['keyword']) + '</b>' if p.get('keyword') else ''}</div>"
+        f"{' · ' + html.escape(p['who']) if p.get('who') else ''}"
+        f"{' · 정책 이름 <b>' + html.escape(p['keyword']) + '</b>' if p.get('keyword') else ''}</div>"
         f"<div class='pl'>{html.escape(p['lead'][:140])}</div>"
         f"<button class='own' type='button' data-own='{html.escape(p.get('keyword', ''), quote=True)}'>이걸로 쓰기</button></li>"
         for p in policies)
-    return ("<div class='policies'><h2>새 정책 · 먼저 쓰기 <span>(정책브리핑 최근 7일 보도자료 중 지원·신청 소식 "
-            f"{len(policies)}개 · 아직 검색수가 없어 위 점수와 별개 · 검색이 오르기 전에 먼저 써 두는 글감)</span></h2>"
+    how = ("Claude가 직접 신청·받을 수 있는 지원으로 본 것" if policies[0].get("judged", True)
+           else "Claude 판단 실패로 제목 단어로만 고른 것")
+    return ("<div class='policies'><h2>새 정책 · 먼저 쓰기 <span>(정책브리핑 최근 7일 보도자료 중 " + how + " "
+            f"{len(policies)}개 · 블로그로 보내면 빠짐 · 아직 검색수가 없어 위 점수와 별개 · 검색이 오르기 전에 먼저 써 두는 글감)</span></h2>"
             f"<ul>{items}</ul></div>\n"
             "<script>document.addEventListener('click', e => { const b = e.target.closest('[data-own]'); if (!b) return;"
             " const box = document.getElementById('ownKw'); if (!box) return alert('open_report.bat으로 연 리포트에서 쓸 수 있습니다.');"
