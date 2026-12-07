@@ -105,10 +105,11 @@ ok=true: 개인·가구·청년·노인·부모·학생·근로자·농어민·�
 ok=false: 행사·시상·회의·성과/사례 공유·결과 발표·통계·단속·예산 확정, 기관·대학·지자체·기업만 대상인 모집·선정,
 정부 내부 제도 운영, 이미 끝난 일의 결과.
 
-ok=true이면 keyword에 사람들이 네이버에서 검색할 정책 이름을 띄어쓰기 없이 2~15자로 (예: 청년미래적금, 사잇돌대출,
-초등돌봄신청). who에 받는 사람을 10자 안으로 (예: 프리랜서, 대학생).
+ok=true이면 keywords에 블로그 키워드 후보 2~3개를 띄어쓰기 없이 2~15자로: 보도자료에 정부가 붙인 공식 이름이 있으면
+그것을 맨 앞에 (예: 사잇돌대출, 디지털관광주민증), 나머지는 사람들이 네이버에서 실제로 검색할 만한 말
+(예: 대학생AI구독지원, 소상공인AI무료). who에 받는 사람을 10자 안으로 (예: 프리랜서, 대학생).
 
-JSON 배열만 답하세요: [{{"id": "...", "ok": true, "keyword": "...", "who": "..."}}, ...]
+JSON 배열만 답하세요: [{{"id": "...", "ok": true, "keywords": ["...", "..."], "who": "..."}}, ...]
 
 {items}"""
 
@@ -130,8 +131,9 @@ def judge(cands, cache, claude_cmd="claude", timeout=300):
         text = json.loads(p.stdout).get("result", "")
         for j in json.loads(re.search(r"\[.*\]", text, re.S).group(0)):
             if str(j.get("id")) in {c["id"] for c in todo}:
-                cache[str(j["id"])] = {"ok": bool(j.get("ok")), "keyword": "".join(str(j.get("keyword") or "").split())[:20],
-                                       "who": str(j.get("who") or "")[:15]}
+                kws = j.get("keywords") or [j.get("keyword") or ""]
+                cache[str(j["id"])] = {"ok": bool(j.get("ok")), "who": str(j.get("who") or "")[:15],
+                                       "keywords": ["".join(str(k).split())[:20] for k in kws if str(k).strip()][:3]}
     except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as e:
         print(f"  [건너뜀] 새 정책 Claude 판단: {type(e).__name__}")
     return cache
@@ -144,10 +146,14 @@ def select(items, cache, done=lambda kw: False, n=12):
     judge(cands, cache)
     judged = [c for c in cands if c["id"] in cache]
     if not judged:
-        return [dict(c, judged=False) for c in cands[:8]]
-    rows = [dict(c, keyword=cache[c["id"]]["keyword"] or c["keyword"], who=cache[c["id"]]["who"], judged=True)
-            for c in judged if cache[c["id"]]["ok"]]
-    rows = [r for r in rows if not done(r["keyword"])]
+        return [dict(c, keywords=[c["keyword"]] if c["keyword"] else [], judged=False) for c in cands[:8]]
+    rows = []
+    for c in judged:
+        j = cache[c["id"]]
+        if j["ok"]:  # keywords: the name quoted in the title first, then Claude's (older cache entries: "keyword")
+            kws = list(dict.fromkeys(k for k in [c["keyword"], *j.get("keywords", [j.get("keyword", "")])] if k))
+            rows.append(dict(c, keyword=kws[0] if kws else "", keywords=kws, who=j["who"], judged=True))
+    rows = [r for r in rows if not any(done(k) for k in r["keywords"])]
     rows.sort(key=lambda r: r["day"], reverse=True)
     return rows[:n]
 
@@ -166,10 +172,10 @@ def _check():
     assert len(pick([dict(a, id="1", day="d"), dict(a, id="2", day="d", title="'청년' 월세 지원 신청 접수 시작")])) == 1
     items = [dict(a, id="1", day="2026-12-01"), dict(a, id="2", day="2026-12-02", title="청년 월세 지급 시작"),
              dict(a, id="3", day="2026-12-03", title="청년 바우처 신청")]
-    cache = {"1": {"ok": True, "keyword": "청년월세", "who": ""}, "2": {"ok": False, "keyword": "", "who": ""},
-             "3": {"ok": True, "keyword": "청년바우처", "who": ""}}
+    cache = {"1": {"ok": True, "keywords": ["청년월세"], "who": ""}, "2": {"ok": False, "keywords": [], "who": ""},
+             "3": {"ok": True, "keywords": ["청년바우처", "청년바우처신청"], "who": ""}}
     assert [r["id"] for r in select(items, dict(cache))] == ["3", "1"]  # 2는 탈락, 최신순
-    assert [r["id"] for r in select(items, dict(cache), done=lambda k: k == "청년바우처")] == ["1"]  # 보낸 것 빠짐
+    assert [r["id"] for r in select(items, dict(cache), done=lambda k: k == "청년바우처신청")] == ["1"]  # 후보 중 하나라도 보내면 빠짐
 
 
 if __name__ == "__main__":
@@ -181,5 +187,5 @@ if __name__ == "__main__":
     rows = select(got, cache, n=30)
     print(f"보도자료 {len(got)}건 → 1차 {len(pick(got, n=60))}건 → 통과 {len(rows)}건")
     for r in rows:
-        print(f"  {r['day']} {r['org']} | {r['title']} | 키워드: {r['keyword'] or '-'} · {r.get('who', '')}")
+        print(f"  {r['day']} {r['org']} | {r['title']} | 후보: {', '.join(r['keywords']) or '-'} · {r.get('who', '')}")
     print("탈락:", [c["title"][:30] for c in pick(got, n=60) if cache.get(c["id"], {}).get("ok") is False])

@@ -800,16 +800,18 @@ def new_policies(today):
 
 
 def _policies_html(policies):
-    """검색수가 쌓이기 전에 먼저 쓸 새 정책. [이걸로 쓰기]는 맨 아래 '내 키워드로 보내기' 칸에 정책 이름을 넣습니다."""
+    """검색수가 쌓이기 전에 먼저 쓸 새 정책. 보도자료 제목과 키워드 후보 버튼: 누른 후보가 맨 아래 '내 키워드로 보내기' 칸에 들어감."""
     if not policies:
         return ""
     items = "\n".join(
         f"<li><a href='{html.escape(p['url'], quote=True)}' target='_blank'>{html.escape(p['title'])}</a>"
         f"<div class='pm'>{html.escape(p['day'])} · {html.escape(p['org'])}"
-        f"{' · ' + html.escape(p['who']) if p.get('who') else ''}"
-        f"{' · 정책 이름 <b>' + html.escape(p['keyword']) + '</b>' if p.get('keyword') else ''}</div>"
+        f"{' · ' + html.escape(p['who']) if p.get('who') else ''}</div>"
         f"<div class='pl'>{html.escape(p['lead'][:140])}</div>"
-        f"<button class='own' type='button' data-own='{html.escape(p.get('keyword', ''), quote=True)}'>이걸로 쓰기</button></li>"
+        "<div class='pk'><span>키워드 고르기</span>"
+        + "".join(f"<button class='own' type='button' data-own='{html.escape(k, quote=True)}'>{html.escape(k)}</button>"
+                  for k in p.get("keywords") or ([p["keyword"]] if p.get("keyword") else []))
+        + "<button class='own' type='button' data-own=''>직접 입력</button></div></li>"
         for p in policies)
     how = ("Claude가 직접 신청·받을 수 있는 지원으로 본 것" if policies[0].get("judged", True)
            else "Claude 판단 실패로 제목 단어로만 고른 것")
@@ -896,6 +898,7 @@ button.w:disabled {{ border-color: #bbb; color: #999; background: #f5f5f5; curso
 .policies li a {{ font-weight: 700; color: #1d4d2c; text-decoration: none; }} .policies li a:hover {{ text-decoration: underline; }}
 .policies button.own {{ font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid #2e7d32; background: #fff; color: #2e7d32; cursor: pointer; }}
 .policies button.own:hover {{ background: #e8f5e9; }}
+.policies .pk {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }} .policies .pk span {{ font-size: 13px; color: #555; margin-right: 2px; }}
 .policies .pm {{ color: #555; font-size: 13px; margin: 4px 0; }} .policies .pl {{ color: #444; font-size: 13px; margin-bottom: 8px; }}
 .notice {{ max-width: 1400px; background: #fff3f3; border: 1px solid #f2b8b5; color: #8c1d18; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }}
 </style></head><body>
